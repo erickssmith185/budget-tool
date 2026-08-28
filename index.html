@@ -301,7 +301,7 @@ const LineRow = React.memo(function LineRow({ line, areas, showArea, onQtyChange
             style={{flex:"0 0 72px",background:BGROW,border:`1px solid ${CUSTOM_COLOR}50`,borderRadius:"3px",padding:"6px 6px",color:TEXT,fontSize:"13px",fontFamily:"Georgia,serif",outline:"none"}}>
             {["EA","LF","SF","LS","HR","MO","PP","Bay","LVL"].map(u=><option key={u}>{u}</option>)}
           </select>
-          <input value={draftCost} onChange={e=>setDraftCost(e.target.value)} placeholder="Unit price" inputMode="decimal"
+          <input value={draftCost} onChange={e=>setDraftCost(e.target.value)} placeholder="Unit cost (before markup)" inputMode="decimal"
             style={{flex:1,background:BGROW,border:`1px solid ${CUSTOM_COLOR}50`,borderRadius:"3px",padding:"6px 8px",color:TEXT,fontSize:"13px",fontFamily:"Georgia,serif",outline:"none"}} />
           <input
             value={line.raw}
@@ -345,7 +345,11 @@ const LineRow = React.memo(function LineRow({ line, areas, showArea, onQtyChange
         <button onClick={()=>onRemove(line.instanceId)} style={{background:"transparent",border:`1px solid ${BORDER2}`,borderRadius:"3px",color:FADE,fontSize:"11px",width:"24px",height:"24px",flexShrink:0,cursor:"pointer",fontFamily:"Georgia,serif"}}>✕</button>
       </div>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:"7px",gap:"6px",flexWrap:"wrap"}}>
-        <span style={{fontSize:"11px",color:MUTE,flex:1,minWidth:"80px"}}>{`${fmt(line.item.unitCost)} / ${line.item.unit}`}</span>
+        <span style={{fontSize:"11px",color:MUTE,flex:1,minWidth:"80px"}}>
+          {line.isCustom
+            ? `${fmt(line.customCost)} cost → ${fmt(line.item.unitCost)} sell / ${line.item.unit} (23%+3%)`
+            : `${fmt(line.item.unitCost)} / ${line.item.unit}`}
+        </span>
         {showArea&&areas.length>0&&(
           <AreaSelect value={line.areaId} areas={areas} onChange={aId=>onAreaChange(line.instanceId,aId)} />
         )}
@@ -538,7 +542,11 @@ function App() {
 
   // ── Computed values ───────────────────────────────────────────────────────
   const computedLines = useMemo(() => lines.map(l => {
-    if (l.isCustom) return { ...l, item:{ name:l.customName, unit:l.customUnit, unitCost:l.customCost, note:"" }, cat:{ category:CUSTOM_CATEGORY, color:CUSTOM_COLOR }, subtotal:l.qty*l.customCost };
+    if (l.isCustom) {
+      const cost = l.customCost;
+      const sell = cost * (1 + BASE_CONT_PCT/100) / (1 - BASE_MARGIN_PCT/100);
+      return { ...l, item:{ name:l.customName, unit:l.customUnit, unitCost:sell, unitCostOrig:cost, note:`Cost $${cost.toLocaleString()} → sell (23%+3%)` }, cat:{ category:CUSTOM_CATEGORY, color:CUSTOM_COLOR }, subtotal:l.qty*sell, customSell:sell };
+    }
     const item=ITEM_MAP[l.itemId]; const cat=CAT_MAP[l.itemId];
     return {...l, item, cat, subtotal:l.qty*item.unitCost};
   }), [lines]);
@@ -663,10 +671,6 @@ function App() {
     d.push([]);
     d.push(["BUDGET SUMMARY"]);
     d.push(["Mech / Elec / Controls — Turnkey Subtotal", "", "", "", "", "", "", quote.equipTotal]);
-    d.push([`  └ Internal Profit — Mechanical (${MECH_SPLIT_PCT}% of total × ${INTERNAL_PROFIT_PCT}%)`, "", "", "", "", "", "", Math.round((quote.equipTotal*(MECH_SPLIT_PCT/100))*(INTERNAL_PROFIT_PCT/100))]);
-    d.push([`  └ Internal Profit — Electrical (${ELEC_SPLIT_PCT}% of total × ${INTERNAL_PROFIT_PCT}%)`, "", "", "", "", "", "", Math.round((quote.equipTotal*(ELEC_SPLIT_PCT/100))*(INTERNAL_PROFIT_PCT/100))]);
-    d.push([`  └ Internal Profit — Controls (${CONTROLS_SPLIT_PCT}% of total × ${INTERNAL_PROFIT_PCT}%)`, "", "", "", "", "", "", Math.round((quote.equipTotal*(CONTROLS_SPLIT_PCT/100))*(INTERNAL_PROFIT_PCT/100))]);
-    d.push([`  └ Total Internal Profit (Mech/Elec/Controls — informational)`, "", "", "", "", "", "", quote.internalMechAmt||Math.round(quote.equipTotal*0.2125)]);
     if (quote.softwareBudget>0) {
       d.push(["Software — Cost Basis (entered)", "", "", "", "", "", "", quote.softwareBudget]);
       d.push([`  └ + Contingency (${BASE_CONT_PCT}%)`, "", "", "", "", "", "", swCont]);
@@ -815,7 +819,7 @@ function App() {
         </div>
         {expanded["__custom__"]&&(
           <div style={{padding:"14px 16px",background:"rgba(126,184,247,0.04)"}}>
-            <div style={{fontSize:"11px",color:TEXTDIM,marginBottom:"12px",lineHeight:1.5}}>Enter any item not in the catalog. Price you enter is used as-is.</div>
+            <div style={{fontSize:"11px",color:TEXTDIM,marginBottom:"12px",lineHeight:1.5}}>Enter any item not in the catalog. Enter your COST basis — sell price auto-calculates with 23% margin + 3% contingency.</div>
             <div style={{marginBottom:"10px"}}>
               <div style={{fontSize:"10px",letterSpacing:"0.12em",color:MUTE,marginBottom:"4px"}}>ITEM NAME</div>
               <input value={customName} onChange={e=>setCustomName(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addCustomItem()} placeholder="e.g. Dock Levelers, Electrical Allowance..."
@@ -830,7 +834,7 @@ function App() {
                 </select>
               </div>
               <div style={{flex:1}}>
-                <div style={{fontSize:"10px",letterSpacing:"0.12em",color:MUTE,marginBottom:"4px"}}>UNIT PRICE ($)</div>
+                <div style={{fontSize:"10px",letterSpacing:"0.12em",color:MUTE,marginBottom:"4px"}}>UNIT COST ($) — cost basis</div>
                 <input value={customCost} onChange={e=>setCustomCost(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addCustomItem()} placeholder="0" inputMode="decimal"
                   style={{width:"100%",background:BGROW,border:`1px solid ${CUSTOM_COLOR}40`,borderRadius:"3px",padding:"7px 10px",color:TEXT,fontSize:"13px",fontFamily:"Georgia,serif",outline:"none"}} />
               </div>
@@ -840,6 +844,17 @@ function App() {
                   style={{width:"100%",background:BGROW,border:`1px solid ${CUSTOM_COLOR}40`,borderRadius:"3px",padding:"7px 10px",color:TEXT,fontSize:"13px",fontFamily:"Georgia,serif",outline:"none"}} />
               </div>
             </div>
+            {(() => {
+              const c = parseFloat(customCost.replace(/,/g,""));
+              if (!isNaN(c) && c>0) {
+                const sell = c * (1 + BASE_CONT_PCT/100) / (1 - BASE_MARGIN_PCT/100);
+                const qty = parseFloat(customQty)||1;
+                return <div style={{fontSize:"11px",color:CUSTOM_COLOR,background:"rgba(0,163,224,0.08)",border:`1px solid ${CUSTOM_COLOR}30`,borderRadius:"4px",padding:"6px 10px",marginBottom:"10px"}}>
+                  Cost ${fmt(c)} → Sell {fmt(sell)} / {customUnit} · {fmt(sell*qty)} @ Qty {qty} <span style={{opacity:0.7}}>(23% margin + 3% cont.)</span>
+                </div>;
+              }
+              return null;
+            })()}
             {customError&&<div style={{fontSize:"11px",color:"#FF4D6D",marginBottom:"8px"}}>{customError}</div>}
             <button onClick={addCustomItem} style={{width:"100%",padding:"9px",background:"rgba(126,184,247,0.15)",border:`1px solid ${CUSTOM_COLOR}60`,borderRadius:"4px",color:CUSTOM_COLOR,fontSize:"12px",letterSpacing:"0.08em",cursor:"pointer",fontFamily:"Georgia,serif",fontWeight:"bold"}}>
               + ADD TO BUDGET
@@ -982,40 +997,8 @@ function App() {
             <div style={{fontSize:"10px",letterSpacing:"0.18em",color:MUTE}}>BUDGET SUMMARY</div>
           </div>
 
-          <div style={{padding:"11px 14px",borderBottom:`1px solid ${BORDER}`}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
-              <div style={{flex:1}}>
-                <span style={{fontSize:"13px",color:"#8A8880"}}>Mech / Elec / Controls Subtotal</span>
-                <div style={{fontSize:"10px",color:FADE,marginTop:"2px"}}>Equip + install + commissioning + eng</div>
-                <div style={{marginTop:"6px",display:"inline-flex",alignItems:"center",gap:"6px",background:"rgba(255,191,0,0.06)",border:"1px solid rgba(255,191,0,0.2)",borderRadius:"3px",padding:"3px 8px"}}>
-                  <span style={{fontSize:"10px",color:GOLD}}>⬡ Includes customer {BASE_MARGIN_PCT}% margin + {BASE_CONT_PCT}% contingency</span>
-                </div>
-              </div>
-              <span style={{fontSize:"15px",fontStyle:"italic",color:TEXT,flexShrink:0,paddingLeft:"12px"}}>{fmtFull(equipTotal)}</span>
-            </div>
-            {equipTotal>0&&(
-              <div style={{marginTop:"8px",padding:"9px 11px",background:"rgba(255,191,0,0.04)",border:"1px solid rgba(255,191,0,0.12)",borderRadius:"4px",fontSize:"11px",lineHeight:1.9}}>
-                <div style={{fontSize:"10px",letterSpacing:"0.1em",color:GOLD,marginBottom:"4px"}}>⬡ INTERNAL PROFIT (informational)</div>
-                <div style={{display:"flex",justifyContent:"space-between",color:TEXTDIM}}>
-                  <span>Mechanical ({MECH_SPLIT_PCT}% of total × {INTERNAL_PROFIT_PCT}%)</span>
-                  <span style={{color:GOLD,fontStyle:"italic"}}>{fmtFull(internalMechProfit)}</span>
-                </div>
-                <div style={{display:"flex",justifyContent:"space-between",color:TEXTDIM}}>
-                  <span>Electrical ({ELEC_SPLIT_PCT}% of total × {INTERNAL_PROFIT_PCT}%)</span>
-                  <span style={{color:GOLD,fontStyle:"italic"}}>{fmtFull(internalElecProfit)}</span>
-                </div>
-                <div style={{display:"flex",justifyContent:"space-between",color:TEXTDIM}}>
-                  <span>Controls ({CONTROLS_SPLIT_PCT}% of total × {INTERNAL_PROFIT_PCT}%)</span>
-                  <span style={{color:GOLD,fontStyle:"italic"}}>{fmtFull(internalControlsProfit)}</span>
-                </div>
-                <div style={{display:"flex",justifyContent:"space-between",color:GOLD,borderTop:`1px solid rgba(255,191,0,0.2)`,marginTop:"4px",paddingTop:"4px",fontWeight:"bold"}}>
-                  <span>Total Internal Profit</span>
-                  <span style={{fontStyle:"italic"}}>{fmtFull(internalMechAmt)}</span>
-                </div>
-              </div>
-            )}
-          </div>
-
+          
+          {/* ── Mech/Elec/Controls Subtotal REMOVED per user request ── */}
           <div style={{padding:"11px 14px",borderBottom:`1px solid ${BORDER}`,background:"rgba(155,93,229,0.04)"}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"8px"}}>
               <div>
